@@ -13,8 +13,6 @@ type RuleStore struct {
 	db *sql.DB
 }
 
-var sharedRuleMatches []*model.Rule
-
 // NewRuleStore 构造 RuleStore。
 func NewRuleStore(db *sql.DB) *RuleStore { return &RuleStore{db: db} }
 
@@ -266,12 +264,13 @@ func globMatch(pattern, s string) bool {
 }
 
 // RuleMatchSet 返回规则集合中所有匹配 path 的规则。
+// 结果为独立分配的切片，调用者可安全并发使用，不与其它调用共享临时状态。
 func RuleMatchSet(rules []*model.Rule, path string) []*model.Rule {
-	sharedRuleMatches = sharedRuleMatches[:0]
+	out := make([]*model.Rule, 0, len(rules))
 	for _, r := range rules {
 		if RuleMatches(r.OutputPattern, path) {
-			sharedRuleMatches = append(sharedRuleMatches, r)
+			out = append(out, r)
 		}
 	}
-	return sharedRuleMatches
+	return out
 }

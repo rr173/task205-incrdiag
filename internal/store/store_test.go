@@ -1,7 +1,9 @@
 package store
 
 import (
+	"fmt"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -249,3 +251,52 @@ func TestRuleStore(t *testing.T) {
 }
 
 var _ = filepath.Join // 保留导入占位，避免未来路径工具
+
+// TestRuleMatchSetConcurrent 验证 RuleMatchSet 在并发调用下不共享可变临时状态：
+// 每个调用者拿到的结果切片必须相互独立，不会因其它 goroutine 重置/追加而被串扰。
+// 使用 -race 运行时，旧实现（包级 sharedRuleMatches）会报数据竞争并产生错误长度。
+func TestRuleMatchSetConcurrent(t *testing.T) {
+	rules := []*model.Rule{
+		{Name: "go-src", OutputPattern: "gen/*.go"},
+		{Name: "c-src", OutputPattern: "gen/*.c"},
+		{Name: "inc", OutputPattern: "gen/*.inc"},
+	}
+	paths := []string{"gen/a.go", "gen/b.c", "gen/c.inc", "gen/d.h"}
+	const goroutines = 8
+	const iterations = 200
+	done := make(chan error, goroutines)
+	for g := 0; g < goroutines; g++ {
+		go func(seed int) {
+			for i := 0; i < iterations; i++ {
+				path := paths[(seed+i)%len(paths)]
+				got := RuleMatchSet(rules, path)
+				// 让出 CPU，放大并发交错窗口，确保若有共享切片会被改写。
+				runtime.Gosched()
+				// 结果在调用后必须保持稳定：切片长度与内容不被其它调用破坏。
+				expectMatch := false
+				for _, r := range rules {
+					if RuleMatches(r.OutputPattern, path) {
+						expectMatch = true
+						_ = r
+					}
+				}
+				if (len(got) > 0) != expectMatch {
+					done <- fmt.Errorf("path %s: got %d matches, expectMatch=%v", path, len(got), expectMatch)
+					return
+				}
+				for _, r := range got {
+					if !RuleMatches(r.OutputPattern, path) {
+						done <- fmt.Errorf("path %s: result contains non-matching rule %s", path, r.Name)
+						return
+					}
+				}
+			}
+			done <- nil
+		}(g)
+	}
+	for g := 0; g < goroutines; g++ {
+		if err := <-done; err != nil {
+			t.Fatalf("concurrent RuleMatchSet: %v", err)
+		}
+	}
+}
