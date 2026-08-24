@@ -98,7 +98,7 @@ func (s *Server) explainDiagnosis(w http.ResponseWriter, r *http.Request) {
 	}
 	d, err := s.svc.Diagnosis.Explain(id, req.Explanation)
 	if err != nil {
-		writeErr(w, http.StatusOK, err.Error())
+		writeErr(w, statusCode(err), err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, d)

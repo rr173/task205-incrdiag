@@ -102,12 +102,14 @@ func (s *Service) Run(id int64) (*model.Diagnosis, *propagation.Analysis, error)
 }
 
 // Explain 记录解释：确认误报或补充生成器依赖；状态 -> explained。
+// 仅 gap_found 的诊断可被解释——必须先经分析发现缺口，解释才有意义；
+// pending（未分析）、explained（已解释）、closed（已关闭）一律拒绝。
 func (s *Service) Explain(id int64, explanation string) (*model.Diagnosis, error) {
 	d, err := s.diags.GetDiagnosis(id)
 	if err != nil {
 		return nil, err
 	}
-	if d.Status == model.DiagClosed {
+	if d.Status != model.DiagGapFound {
 		return nil, fmt.Errorf("%w: diagnosis %d is %s, only gap_found can be explained",
 			model.ErrBadState, id, d.Status)
 	}

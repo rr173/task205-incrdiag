@@ -107,9 +107,11 @@ func (s *DiagnosisStore) UpdateDiagnosisResult(id int64, status model.DiagnosisS
 }
 
 // ExplainDiagnosis 记录解释并转为已解释。
+// 仅 gap_found 的诊断可被解释：必须先经分析发现缺口，解释才有意义；
+// pending（未分析）、explained（已解释）、closed（已关闭）一律不匹配，不会改写。
 func (s *DiagnosisStore) ExplainDiagnosis(id int64, explanation string) error {
 	_, err := s.db.Exec(
-		`UPDATE diagnoses SET status = 'explained', explanation = ? WHERE id = ? AND status != 'closed'`,
+		`UPDATE diagnoses SET status = 'explained', explanation = ? WHERE id = ? AND status = 'gap_found'`,
 		explanation, id)
 	if err != nil {
 		return fmt.Errorf("explain diagnosis: %w", err)
