@@ -266,7 +266,9 @@ func (r *Rule) Validate() error {
 	return nil
 }
 
-// ErrInvalid 构造参数校验错误。
+// ErrInvalid 构造参数校验错误，包裹 ErrInvalidInput 哨兵，
+// 使 errors.Is(err, ErrInvalidInput) 对字段校验失败恒为真，
+// HTTP 层据此映射为 400 Bad Request。
 func ErrInvalid(format string, args ...interface{}) error {
-	return fmt.Errorf("invalid: "+format, args...)
+	return fmt.Errorf("%w: "+format, append([]interface{}{ErrInvalidInput}, args...)...)
 }

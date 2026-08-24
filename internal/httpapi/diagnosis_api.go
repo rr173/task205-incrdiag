@@ -18,7 +18,7 @@ func (s *Server) createDiagnosis(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.BaseSnapshotID <= 0 || req.HeadSnapshotID <= 0 {
-		writeErr(w, http.StatusConflict, "base and head snapshot ids required")
+		writeErr(w, http.StatusBadRequest, "base and head snapshot ids required")
 		return
 	}
 	d, err := s.svc.Diagnosis.Create(req.BaseSnapshotID, req.HeadSnapshotID)

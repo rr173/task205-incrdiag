@@ -18,7 +18,7 @@ func (s *Server) createSnapshot(w http.ResponseWriter, r *http.Request) {
 	}
 	snap, err := s.svc.Snapshots.Create(req.Name)
 	if err != nil {
-		writeErr(w, http.StatusConflict, err.Error())
+		writeErr(w, statusCode(err), err.Error())
 		return
 	}
 	writeJSON(w, http.StatusCreated, snap)

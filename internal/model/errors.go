@@ -35,3 +35,12 @@ func IsNotFound(err error) bool { return errors.Is(err, ErrNotFound) }
 
 // IsConflict 判断是否为冲突错误。
 func IsConflict(err error) bool { return errors.Is(err, ErrConflict) }
+
+// IsInvalid 判断是否为非法输入错误（路径参数、请求体或字段校验失败）。
+func IsInvalid(err error) bool { return errors.Is(err, ErrInvalidInput) }
+
+// IsBadState 判断是否为非法状态流转错误。
+func IsBadState(err error) bool { return errors.Is(err, ErrBadState) }
+
+// IsArchived 判断是否为快照已归档错误。
+func IsArchived(err error) bool { return errors.Is(err, ErrArchived) }

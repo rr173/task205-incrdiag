@@ -6,7 +6,6 @@ import (
 	"log"
 	"net/http"
 	"strconv"
-	"strings"
 
 	"task205-incrdiag/internal/model"
 	"task205-incrdiag/internal/service"
@@ -94,17 +93,21 @@ func pathID(r *http.Request) (int64, error) {
 	return id, nil
 }
 
+// statusCode 将领域错误映射为 HTTP 状态码：
+//   - 资源不存在 -> 404
+//   - 冲突       -> 409
+//   - 非法输入   -> 400（路径参数、请求体或字段校验失败）
+//   - 状态流转/归档冲突 -> 409
+//   - 其余       -> 500
 func statusCode(err error) int {
 	switch {
 	case model.IsNotFound(err):
 		return http.StatusNotFound
 	case model.IsConflict(err):
 		return http.StatusConflict
-	case strings.Contains(err.Error(), "invalid"):
-		return http.StatusConflict
-	case strings.Contains(err.Error(), "bad state"):
-		return http.StatusConflict
-	case strings.Contains(err.Error(), "archived"):
+	case model.IsInvalid(err):
+		return http.StatusBadRequest
+	case model.IsBadState(err), model.IsArchived(err):
 		return http.StatusConflict
 	default:
 		return http.StatusInternalServerError
