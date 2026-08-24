@@ -56,7 +56,15 @@ func (s *Service) Versions(id int64) ([]*model.RuleVersion, error) {
 
 // ApplyToSnapshot 将已发布规则应用到快照：为匹配输出路径的生成文件补登记
 // 推断生成器依赖边与生成映射（declared=true）。返回补边数量。
+// 归档后的快照构建图不可变，禁止任何写入，返回 ErrArchived。
 func (s *Service) ApplyToSnapshot(snaps *store.SnapshotStore, snapshotID int64) (int, error) {
+	snap, err := snaps.GetSnapshot(snapshotID)
+	if err != nil {
+		return 0, err
+	}
+	if err := checkApplicable(snap); err != nil {
+		return 0, err
+	}
 	published, err := s.rules.ListPublishedRules()
 	if err != nil {
 		return 0, err
@@ -143,6 +151,19 @@ func (s *Service) ApplyToSnapshot(snaps *store.SnapshotStore, snapshotID int64) 
 		}
 	}
 	return applied, nil
+}
+
+// checkApplicable 校验快照可被规则补边：仅 receiving 与 comparable 可写，
+// archived 快照的构建图不可变，禁止写入。
+func checkApplicable(snap *model.Snapshot) error {
+	switch snap.Status {
+	case model.SnapshotReceiving, model.SnapshotComparable:
+		return nil
+	case model.SnapshotArchived:
+		return fmt.Errorf("%w: snapshot %d is %s", model.ErrArchived, snap.ID, snap.Status)
+	default:
+		return fmt.Errorf("%w: unknown status %s", model.ErrBadState, snap.Status)
+	}
 }
 
 // stripWildcard 取模式中第一个 '*' 之前的前缀作为生成器真实路径。
