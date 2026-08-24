@@ -10,8 +10,8 @@ import (
 // ValidateFinalize 定稿前的完整性校验：
 //  1. 文件清单非空；
 //  2. 依赖边两端文件都存在；
-//  3. 生成映射的生成器与输出文件都存在；
-//  4. 生成映射集合无循环（生成器链成环是非法构建图）。
+//  3. 生成映射的生成器与输出文件都存在（不论是否声明）；
+//  4. 生成映射集合无循环（生成器链成环是非法构建图，隐式链亦不可绕过）。
 func (s *Service) ValidateFinalize(id int64) error {
 	files, err := s.snaps.ListFiles(id)
 	if err != nil {
@@ -41,9 +41,8 @@ func (s *Service) ValidateFinalize(id int64) error {
 		return err
 	}
 	for _, m := range gms {
-		if !m.Declared {
-			continue
-		}
+		// 不论是否声明，生成映射的生成器与输出文件都必须存在于快照中；
+		// 否则隐式生成器链可绕过完整性校验。
 		if !paths[m.Generator] {
 			return fmt.Errorf("%w: gen mapping generator %q not in snapshot %d", model.ErrInvalidInput, m.Generator, id)
 		}

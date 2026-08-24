@@ -110,14 +110,13 @@ func (g *Graph) MissingGenEdges(genMappings []*model.GenMapping,
 }
 
 // DetectCycle 检测生成映射集合中是否存在循环（生成器链成环）。
+// 不论映射是否声明，均纳入环检测——隐式生成器链成环同样是非法构建图，
+// 必须在快照定稿前被拒绝（否则未声明映射可绕过循环校验）。
 // 返回环路径（按字母序起点）或 nil。
 func DetectCycle(genMappings []*model.GenMapping) ([]string, error) {
-	// 生成器 -> 输出的邻接表。
+	// 生成器 -> 输出的邻接表（含未声明映射，避免隐式链漏检）。
 	adj := make(map[string][]string)
 	for _, m := range genMappings {
-		if !m.Declared {
-			continue
-		}
 		adj[m.Generator] = append(adj[m.Generator], m.Output)
 	}
 	keys := make([]string, 0, len(adj))

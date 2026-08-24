@@ -45,3 +45,37 @@ func TestDetectCycleReportsGeneratorLoop(t *testing.T) {
 		t.Fatalf("DetectCycle() = %#v, want generator loop", cycle)
 	}
 }
+
+// TestDetectCycleReportsImplicitGeneratorLoop 断言隐式（未声明）生成器链成环同样被检出。
+// 未声明映射不得绕过循环校验。
+func TestDetectCycleReportsImplicitGeneratorLoop(t *testing.T) {
+	cycle, err := DetectCycle([]*model.GenMapping{
+		{Generator: "gen/a", Output: "gen/b", Declared: false},
+		{Generator: "gen/b", Output: "gen/a", Declared: false},
+	})
+	if err != nil {
+		t.Fatalf("DetectCycle() error = %v", err)
+	}
+	if len(cycle) == 0 {
+		t.Fatalf("DetectCycle() = nil, want implicit generator loop detected")
+	}
+	// 环路径首尾应相同，确认成环。
+	if cycle[0] != cycle[len(cycle)-1] {
+		t.Fatalf("DetectCycle() = %#v, want closed cycle", cycle)
+	}
+}
+
+// TestDetectCycleMixedDeclaredImplicitLoop 断言声明与未声明映射混合成环亦被检出。
+func TestDetectCycleMixedDeclaredImplicitLoop(t *testing.T) {
+	cycle, err := DetectCycle([]*model.GenMapping{
+		{Generator: "gen/a", Output: "gen/b", Declared: true},
+		{Generator: "gen/b", Output: "gen/c", Declared: false},
+		{Generator: "gen/c", Output: "gen/a", Declared: false},
+	})
+	if err != nil {
+		t.Fatalf("DetectCycle() error = %v", err)
+	}
+	if len(cycle) == 0 {
+		t.Fatalf("DetectCycle() = nil, want mixed declared/implicit loop detected")
+	}
+}

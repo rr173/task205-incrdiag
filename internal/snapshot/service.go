@@ -108,17 +108,8 @@ func (s *Service) Finalize(id int64) (*model.Snapshot, error) {
 		return nil, fmt.Errorf("%w: snapshot %d is %s, only receiving can finalize",
 			model.ErrBadState, id, snap.Status)
 	}
-	if snap.GenCount > 0 {
-		mappings, err := s.snaps.ListGenMappings(id)
-		if err != nil {
-			return nil, err
-		}
-		for _, mapping := range mappings {
-			if !mapping.Declared {
-				return s.snaps.GetSnapshot(id)
-			}
-		}
-	}
+	// 定稿前必须经过完整性校验：包含对生成映射（含未声明映射）的循环检测。
+	// 早期版本在存在未声明映射时直接放行，使隐式生成器链绕过循环校验——此路径已关闭。
 	if err := s.ValidateFinalize(id); err != nil {
 		return nil, err
 	}
