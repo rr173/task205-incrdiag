@@ -95,22 +95,12 @@ func (s *Service) ApplyToSnapshot(snaps *store.SnapshotStore, snapshotID int64) 
 			continue
 		}
 		st := haveMapping[f.Path]
-		if st != nil {
-			continue // 已声明映射，跳过
-		}
-		if st == nil {
-			// 无映射：登记生成映射（declared=true）。
-			if err := snaps.AddGenMapping(snapshotID, &model.GenMapping{
-				SnapshotID: snapshotID,
-				Output:     f.Path,
-				Generator:  gen,
-				Declared:   true,
-			}); err != nil {
-				return applied, err
-			}
-			haveMapping[f.Path] = &mappingState{declared: true, gen: gen}
-		} else {
-			// 已有未声明映射：升级为声明（保留原生成器）。
+		switch {
+		case st != nil && st.declared:
+			// 已声明映射：已由规则或工程师覆盖，无需补边。
+			continue
+		case st != nil:
+			// 已有未声明映射：升级为声明状态（保留原生成器，若无则取规则生成器）。
 			if st.gen != "" {
 				gen = st.gen
 			}
@@ -122,7 +112,18 @@ func (s *Service) ApplyToSnapshot(snaps *store.SnapshotStore, snapshotID int64) 
 			}); err != nil {
 				return applied, err
 			}
-			haveMapping[f.Path].declared = true
+			st.declared = true
+		default:
+			// 无映射：登记生成映射（declared=true）。
+			if err := snaps.AddGenMapping(snapshotID, &model.GenMapping{
+				SnapshotID: snapshotID,
+				Output:     f.Path,
+				Generator:  gen,
+				Declared:   true,
+			}); err != nil {
+				return applied, err
+			}
+			haveMapping[f.Path] = &mappingState{declared: true, gen: gen}
 		}
 		// 补一条推断边，确保后续分析不再报缺口。
 		if err := snaps.AddEdge(snapshotID, &model.DepEdge{

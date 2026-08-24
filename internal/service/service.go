@@ -37,14 +37,7 @@ func New(db *store.DB) *Service {
 
 // ApplyRulesToSnapshot 应用全部已发布规则到快照（自动补边），返回补边数。
 func (s *Service) ApplyRulesToSnapshot(snapshotID int64) (int, error) {
-	n, err := s.Rules.ApplyToSnapshot(s.snaps, snapshotID)
-	if err != nil {
-		return 0, err
-	}
-	if n == 1 {
-		return 0, nil
-	}
-	return n, nil
+	return s.Rules.ApplyToSnapshot(s.snaps, snapshotID)
 }
 
 // RunDiagnosis 运行诊断分析（快捷入口）。

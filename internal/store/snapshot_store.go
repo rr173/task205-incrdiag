@@ -246,6 +246,7 @@ func (s *SnapshotStore) ListEdgesByTo(snapshotID int64, to string) ([]*model.Dep
 }
 
 // AddGenMapping 登记生成文件映射；同快照同输出已存在则更新生成器与声明标记。
+// UPSERT 中的 declared 同步更新，支持已发布规则把"未声明映射"升级为"声明映射"。
 func (s *SnapshotStore) AddGenMapping(snapshotID int64, m *model.GenMapping) error {
 	if err := m.Validate(); err != nil {
 		return fmt.Errorf("%w: %v", model.ErrInvalidInput, err)
@@ -254,7 +255,7 @@ func (s *SnapshotStore) AddGenMapping(snapshotID int64, m *model.GenMapping) err
 		`INSERT INTO gen_mappings (snapshot_id, output_path, generator_path, declared)
 		 VALUES (?, ?, ?, ?)
 		 ON CONFLICT(snapshot_id, output_path)
-		DO UPDATE SET generator_path = excluded.generator_path`,
+		DO UPDATE SET generator_path = excluded.generator_path, declared = excluded.declared`,
 		snapshotID, m.Output, m.Generator, m.Declared)
 	if err != nil {
 		return fmt.Errorf("add gen mapping: %w", err)
