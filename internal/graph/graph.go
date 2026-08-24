@@ -21,15 +21,17 @@ type Graph struct {
 	Edges []*model.DepEdge `json:"edges"`
 }
 
-// New 从快照文件与边构建图。
+// New 从快照文件与边构建图。declared 与 inferred 边均参与传播：
+// inferred 边（output -> generator）使生成器变更可沿边反向失效生成输出及下游。
+// 仅 EdgeInvalidated 状态的边被跳过。
 func New(files []*model.FileEntry, edges []*model.DepEdge) (*Graph, error) {
 	g := &Graph{Nodes: make(map[string]*Node)}
 	for _, f := range files {
 		g.Nodes[f.Path] = &Node{Path: f.Path, Kind: f.Kind}
 	}
 	for _, e := range edges {
-		if e.State == model.EdgeInvalidated || e.Kind == model.EdgeInferred {
-			continue
+		if e.State == model.EdgeInvalidated {
+			continue // 失效边不再参与传播
 		}
 		from, okF := g.Nodes[e.From]
 		to, okT := g.Nodes[e.To]
@@ -83,11 +85,12 @@ func (g *Graph) ReversePropagate(seed []string) map[string]int {
 // 返回按输出路径排序的缺口列表，第一个即"首个缺失边"。
 func (g *Graph) MissingGenEdges(genMappings []*model.GenMapping,
 	changed, generators map[string]bool) []*model.GenMapping {
-	// 已有生成器边：inferred 边 from 是生成器，to 是输出。
+	// 已有生成器边覆盖集合：推断边方向 output -> generator，From 为输出，
+	// 故以 e.From 标记该输出已被生成器边覆盖，不再算缺口。
 	covered := make(map[string]bool)
 	for _, e := range g.Edges {
 		if e.Kind == model.EdgeInferred {
-			covered[e.To] = true
+			covered[e.From] = true
 		}
 	}
 	var missing []*model.GenMapping
@@ -175,7 +178,10 @@ type InferredEdge struct {
 	Output    string `json:"output"`
 }
 
-// InferGeneratorEdges 为生成映射推断生成器依赖边（generator -> output）。
+// InferGeneratorEdges 为已声明（Declared）生成映射推断生成器依赖边。
+// 边方向：output -> generator（输出依赖生成器，生成器变更可沿边反向传播
+// 失效生成输出）。仅显式声明的映射推断边——未声明映射代表构建系统缺失该边，
+// 不推断，留给 MissingGenEdges 定位为首个缺失生成器边。
 func InferGeneratorEdges(genMappings []*model.GenMapping) []InferredEdge {
 	out := make([]InferredEdge, 0, len(genMappings))
 	for _, m := range genMappings {

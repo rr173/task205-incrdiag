@@ -79,13 +79,9 @@ func (s *Service) Run(id int64) (*model.Diagnosis, *propagation.Analysis, error)
 	if err != nil {
 		return nil, nil, err
 	}
-	declaredEdges := make([]*model.DepEdge, 0, len(headEdges))
-	for _, edge := range headEdges {
-		if edge.Kind == model.EdgeDeclared {
-			declaredEdges = append(declaredEdges, edge)
-		}
-	}
-	an, err := propagation.Analyze(baseFiles, headFiles, declaredEdges, headGens)
+	// 传入全部边（declared + inferred），由 Analyze 合并并推断生成器依赖边，
+	// 使生成器变更可沿推断边传播至生成输出及下游文件。
+	an, err := propagation.Analyze(baseFiles, headFiles, headEdges, headGens)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -124,11 +124,12 @@ func (s *Service) ApplyToSnapshot(snaps *store.SnapshotStore, snapshotID int64) 
 			}
 			haveMapping[f.Path].declared = true
 		}
-		// 补一条推断边，确保后续分析不再报缺口。
+		// 补一条推断边，方向 output -> generator（输出依赖生成器），
+		// 使后续分析能沿推断边反向传播生成器变更至生成输出，不再报缺口。
 		if err := snaps.AddEdge(snapshotID, &model.DepEdge{
 			SnapshotID: snapshotID,
-			From:       gen,
-			To:         f.Path,
+			From:       f.Path,
+			To:         gen,
 			Kind:       model.EdgeInferred,
 			State:      model.EdgeActive,
 			Reason:     fmt.Sprintf("applied rule %s", matches[0].Name),

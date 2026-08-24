@@ -122,7 +122,8 @@ func TestAnalyzeDeclaredMappingNoGap(t *testing.T) {
 		{Output: "gen/expanded.c", Generator: "gen/macros.inc", Declared: true},
 	}
 	edges := []*model.DepEdge{
-		{From: "gen/macros.inc", To: "gen/expanded.c", Kind: model.EdgeInferred, State: model.EdgeActive},
+		// 显式推断边，方向 output -> generator（输出依赖生成器）。
+		{From: "gen/expanded.c", To: "gen/macros.inc", Kind: model.EdgeInferred, State: model.EdgeActive},
 	}
 	an, err := Analyze(base, head, edges, gens)
 	if err != nil {
@@ -133,5 +134,87 @@ func TestAnalyzeDeclaredMappingNoGap(t *testing.T) {
 	}
 	if an.FirstGap != nil {
 		t.Fatalf("expected no first gap, got %+v", an.FirstGap)
+	}
+}
+
+func TestAnalyzePropagatesAlongInferredGenEdge(t *testing.T) {
+	// 生成器变更 -> 沿推断边（output -> generator）反向传播失效生成输出，
+	// 再沿 declared 边失效依赖该输出的下游文件。
+	base := []*model.FileEntry{
+		{Path: "src/main.c", Kind: model.FileSource, Digest: dig("m1")},
+		{Path: "gen/macros.inc", Kind: model.FileSource, Digest: dig("g1")},
+		{Path: "gen/expanded.c", Kind: model.FileGenerated, Digest: dig("e1")},
+	}
+	head := []*model.FileEntry{
+		{Path: "src/main.c", Kind: model.FileSource, Digest: dig("m1")},     // 未变
+		{Path: "gen/macros.inc", Kind: model.FileSource, Digest: dig("g2")},  // 生成器变更
+		{Path: "gen/expanded.c", Kind: model.FileGenerated, Digest: dig("e1")}, // 未变，仅由传播失效
+	}
+	edges := []*model.DepEdge{
+		{From: "src/main.c", To: "gen/expanded.c", Kind: model.EdgeDeclared, State: model.EdgeActive},
+	}
+	// 已声明生成映射 -> 推断边 expanded.c -> macros.inc 参与传播，无缺口。
+	gens := []*model.GenMapping{
+		{Output: "gen/expanded.c", Generator: "gen/macros.inc", Declared: true},
+	}
+	an, err := Analyze(base, head, edges, gens)
+	if err != nil {
+		t.Fatalf("analyze: %v", err)
+	}
+	if len(an.MissingGen) != 0 || an.FirstGap != nil {
+		t.Fatalf("expected no gap for declared mapping, got missing=%d first=%+v",
+			len(an.MissingGen), an.FirstGap)
+	}
+	// macros.inc(hop0) -> expanded.c(hop1 via 推断边) -> main.c(hop2 via declared 边)
+	hops := make(map[string]int)
+	vias := make(map[string]string)
+	for _, p := range an.Paths {
+		hops[p.Path] = p.Hop
+		vias[p.Path] = p.Via
+	}
+	if hops["gen/macros.inc"] != 0 {
+		t.Fatalf("expected gen/macros.inc at hop 0, got %d", hops["gen/macros.inc"])
+	}
+	if hops["gen/expanded.c"] != 1 || vias["gen/expanded.c"] != "gen/macros.inc" {
+		t.Fatalf("expected gen/expanded.c at hop 1 via gen/macros.inc, got hop=%d via=%q",
+			hops["gen/expanded.c"], vias["gen/expanded.c"])
+	}
+	if hops["src/main.c"] != 2 || vias["src/main.c"] != "gen/expanded.c" {
+		t.Fatalf("expected src/main.c at hop 2 via gen/expanded.c, got hop=%d via=%q",
+			hops["src/main.c"], vias["src/main.c"])
+	}
+}
+
+func TestAnalyzeUndeclaredMappingDoesNotPropagateThroughOutput(t *testing.T) {
+	// 未声明生成映射 -> 无推断边，生成器变更不传播至生成输出；
+	// 仅生成器自身失效，缺口定位为 expanded.c <- macros.inc。
+	base := []*model.FileEntry{
+		{Path: "src/main.c", Kind: model.FileSource, Digest: dig("m1")},
+		{Path: "gen/macros.inc", Kind: model.FileSource, Digest: dig("g1")},
+		{Path: "gen/expanded.c", Kind: model.FileGenerated, Digest: dig("e1")},
+	}
+	head := []*model.FileEntry{
+		{Path: "src/main.c", Kind: model.FileSource, Digest: dig("m1")},
+		{Path: "gen/macros.inc", Kind: model.FileSource, Digest: dig("g2")},
+		{Path: "gen/expanded.c", Kind: model.FileGenerated, Digest: dig("e1")},
+	}
+	edges := []*model.DepEdge{
+		{From: "src/main.c", To: "gen/expanded.c", Kind: model.EdgeDeclared, State: model.EdgeActive},
+	}
+	gens := []*model.GenMapping{
+		{Output: "gen/expanded.c", Generator: "gen/macros.inc", Declared: false},
+	}
+	an, err := Analyze(base, head, edges, gens)
+	if err != nil {
+		t.Fatalf("analyze: %v", err)
+	}
+	if an.InvalidatedCount != 1 {
+		t.Fatalf("expected 1 invalidated (gen/macros.inc only), got %d: %+v",
+			an.InvalidatedCount, an.Paths)
+	}
+	if len(an.MissingGen) != 1 || an.FirstGap == nil ||
+		an.FirstGap.Output != "gen/expanded.c" || an.FirstGap.Generator != "gen/macros.inc" {
+		t.Fatalf("expected gap expanded.c <- macros.inc, got missing=%d first=%+v",
+			len(an.MissingGen), an.FirstGap)
 	}
 }

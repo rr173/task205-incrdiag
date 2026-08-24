@@ -81,17 +81,15 @@ type Analysis struct {
 //  2. 从全部变更文件出发沿依赖图反向 BFS，得到受影响集合；
 //  3. 对变更过的生成文件，检查是否缺少推断生成器边，收集缺口并按路径排序，
 //     第一个缺口即"首个缺失边"（增量编译遗漏的根因）。
+//
+// 图构建时合并显式登记边与从已声明生成映射推断的生成器边，使生成器变更可沿
+// 推断边（output -> generator）传播至生成输出及下游文件。
 func Analyze(baseFiles, headFiles []*model.FileEntry,
 	headEdges []*model.DepEdge, headGenMaps []*model.GenMapping) (*Analysis, error) {
 
 	d := CompareSnapshots(baseFiles, headFiles)
-	declaredEdges := make([]*model.DepEdge, 0, len(headEdges))
-	for _, edge := range headEdges {
-		if edge.Kind == model.EdgeDeclared {
-			declaredEdges = append(declaredEdges, edge)
-		}
-	}
-	g, err := graph.New(headFiles, declaredEdges)
+	edges := mergeInferredEdges(headEdges, headGenMaps)
+	g, err := graph.New(headFiles, edges)
 	if err != nil {
 		return nil, fmt.Errorf("build graph: %w", err)
 	}
@@ -177,6 +175,40 @@ func viaOf(g *graph.Graph, path string, hop map[string]int) string {
 		}
 	}
 	return ""
+}
+
+// mergeInferredEdges 合并快照显式登记的依赖边与从已声明生成映射推断出的
+// 生成器依赖边。推断边方向 output -> generator（输出依赖生成器，生成器变更
+// -> 输出失效），与显式登记的推断边语义一致，并按 (from, to) 去重以避免
+// 显式边与推断边重复。EdgeInvalidated 状态的边一律丢弃。
+func mergeInferredEdges(headEdges []*model.DepEdge, headGenMaps []*model.GenMapping) []*model.DepEdge {
+	inferred := graph.InferGeneratorEdges(headGenMaps)
+	out := make([]*model.DepEdge, 0, len(headEdges)+len(inferred))
+	seen := make(map[string]bool, len(headEdges)+len(inferred))
+	add := func(e *model.DepEdge) {
+		if e.State == model.EdgeInvalidated {
+			return
+		}
+		k := e.From + "\x00" + e.To
+		if seen[k] {
+			return
+		}
+		seen[k] = true
+		out = append(out, e)
+	}
+	for _, e := range headEdges {
+		add(e)
+	}
+	for _, ie := range inferred {
+		add(&model.DepEdge{
+			From:   ie.Output,
+			To:     ie.Generator,
+			Kind:   model.EdgeInferred,
+			State:  model.EdgeActive,
+			Reason: "inferred from declared gen mapping",
+		})
+	}
+	return out
 }
 
 func find(list []string, target string) (string, bool) {

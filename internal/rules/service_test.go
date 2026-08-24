@@ -51,3 +51,59 @@ func TestRuleMatchesSupportsWildcardsAcrossPaths(t *testing.T) {
 		t.Fatal("RuleMatches() accepted an unrelated path")
 	}
 }
+
+func TestApplyToSnapshotAddsOutputToGeneratorEdge(t *testing.T) {
+	// 规则补边方向应为 output -> generator（输出依赖生成器），
+	// 使后续传播可沿推断边反向失效生成输出。
+	db, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatalf("store.Open() error = %v", err)
+	}
+	defer db.Close()
+	snaps := store.NewSnapshotStore(db.Handle)
+	ruleSvc := NewService(store.NewRuleStore(db.Handle))
+
+	snap, _ := snaps.CreateSnapshot("s")
+	_ = snaps.AddFile(snap.ID, &model.FileEntry{
+		Path: "gen/macros.inc", Kind: model.FileSource,
+		Digest: "1111111111111111111111111111111111111111111111111111111111111111", Size: 1,
+	})
+	_ = snaps.AddFile(snap.ID, &model.FileEntry{
+		Path: "gen/expanded.c", Kind: model.FileGenerated,
+		Digest: "2222222222222222222222222222222222222222222222222222222222222222", Size: 1,
+	})
+	rule, _ := ruleSvc.Create(&model.Rule{
+		Name: "gen-macros-expanded", GeneratorPattern: "gen/macros.inc", OutputPattern: "gen/expanded.c",
+	})
+	if _, err := ruleSvc.Publish(rule.ID); err != nil {
+		t.Fatalf("Publish() error = %v", err)
+	}
+
+	applied, err := ruleSvc.ApplyToSnapshot(snaps, snap.ID)
+	if err != nil {
+		t.Fatalf("ApplyToSnapshot() error = %v", err)
+	}
+	if applied != 1 {
+		t.Fatalf("expected 1 applied, got %d", applied)
+	}
+	edges, err := snaps.ListEdges(snap.ID)
+	if err != nil {
+		t.Fatalf("ListEdges() error = %v", err)
+	}
+	var inferred *model.DepEdge
+	for _, e := range edges {
+		if e.Kind == model.EdgeInferred {
+			inferred = e
+		}
+	}
+	if inferred == nil {
+		t.Fatalf("expected an inferred edge, got %+v", edges)
+	}
+	if inferred.From != "gen/expanded.c" || inferred.To != "gen/macros.inc" {
+		t.Fatalf("expected inferred edge output->generator (expanded.c -> macros.inc), got %+v", inferred)
+	}
+	maps, _ := snaps.ListGenMappings(snap.ID)
+	if len(maps) != 1 || !maps[0].Declared {
+		t.Fatalf("expected one declared gen mapping, got %+v", maps)
+	}
+}
